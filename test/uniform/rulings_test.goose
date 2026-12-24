@@ -53,8 +53,8 @@ fn TestU10BytesWritePastEndAbortsOnTheWholeOperation() {
 }
 
 // int_relative's tiers are one operation: 63 bits written, the 2-tier
-// difference costs 1 + 1 + 3 = 5 bits.
-// want-abort: serialize: write does not fit the buffer: 5 bits, 1 left
+// difference costs 1 + 1 + 2 = 4 bits.
+// want-abort: serialize: write does not fit the buffer: 4 bits, 1 left
 fn TestU10IntRelativeWritePastEndAbortsOnTheWholeOperation() {
     var buf: u8[8] = [0; 8];
     var w = serialize_write_stream_init(buf);

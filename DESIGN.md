@@ -5,8 +5,8 @@ serialize.goose ports serialize, the open-source bitpacking serializer, to
 schema's Goose leg. This page fixes every decision; each family of files after
 it fills one set and decides nothing. Sections (a) to (g) are the contract.
 
-**The reference.** serialize v2.1.4
-(`65e43ca1fef11362300f2ca569a7177c2718f20a`), format 2.0, is matched byte for
+**The reference.** serialize v2.3.0 (vendored from commit
+`0ecb1471b012cd55120243ea31bb47b68393d73c`), format 2.1, is matched byte for
 byte and refusal for refusal, reason for reason. (Format 1.1 was matched
 against serialize.c v1.11.2, `7303fa47cada102af10c396c6dd5aa1f0e99f2ab`.) serialize.luau
 (`e9acef6fee5efbb1c7b33a25843dba9aa59f6b22`) is the closest worked port and
@@ -14,9 +14,13 @@ supplied the shape of this page. Both are read, never imported.
 
 **The vendored standard.** `STANDARD.md`, `IMPLEMENTING.md`,
 `conformance/*.txt` and `conformance-controls/` are copied
-VERBATIM from mas-bandwidth/serialize at tag v2.1.4
-(`65e43ca1fef11362300f2ca569a7177c2718f20a`, 2026-11-10, the 2.1.4 release;
-2.1.1 merged the 2.1.1 rulings), format 2.0 still. 2.1.4 changed IMPLEMENTING.md
+VERBATIM from mas-bandwidth/serialize at `0ecb1471b012cd55120243ea31bb47b68393d73c`
+(2026-12-24, format 2.1, the wire of serialize v2.3.0). Format 2.1 changed one
+operation: `int_relative`'s five bounded tiers hold exactly 4, 16, 256, 4096
+and 65536 values (2 to 5, 6 to 21, 22 to 277, 278 to 4373, 4374 to 69909), one
+bit less each than format 2.0, and the two formats misread each other's
+`int_relative` fields. Before it the pin was tag v2.1.4
+(`65e43ca1fef11362300f2ca569a7177c2718f20a`, format 2.0). 2.1.4 changed IMPLEMENTING.md
 only: a bytes read with no destination (U7), a write after a flush (U11), and a
 destination's capacity (U16). 2.1.1 changed IMPLEMENTING.md only: one
 write-misuse mechanism, the trap (U9), a measure making every write check
@@ -28,8 +32,8 @@ and double neighbour vectors, a compressed_float top integer that decodes
 above max, and the `object-latch-rejected` and `reject-reason` controls.
 (v2.0.1, `b812b75c`, commit `3f40cb5f`, gave three refusal vectors an empty
 `object 0` successor and added `object-terminal.expected`.) None of them is edited
-here; a change arrives by re-vendoring from a new tag, `tools/revendor.sh
-<tag>`, and the corpus job in ci.yml diffs all four against the tag.
+here; a change arrives by re-vendoring from a new ref, `tools/revendor.sh
+<tag-or-commit>`, and the corpus job in ci.yml diffs all four against it.
 
 **The pin.** Goose v2026.2 (aardappel/goose tag v2026.2, annotated tag object
 `7ad96d6d47f979bb9bcc3d51f610d65efba8335e`, commit
@@ -81,7 +85,7 @@ makes on it, except room (U6).
 | `MeasureStream` | `serialize_measure_stream_t` | `{ bits_written }`: no refusal state (U6) |
 | `Uint128`, `Int128` | `serialize_uint128_t`, `serialize_int128_t` | `{ lo: u64, hi: u64 }` (c) |
 | `SERIALIZE_ERROR_NONE` .. `SERIALIZE_ERROR_REJECTED` | `serialize_refusal_t` | the latched kinds, below |
-| `SERIALIZE_FORMAT_VERSION` | format version | `"2.0"` |
+| `SERIALIZE_FORMAT_VERSION` | format version | `"2.1"` |
 
 Counts (`bits`, `bytes`, `buffer_size`, `integer_bits`) are `i64`, Goose's
 length type. Every other parameter has serialize.c's width and signedness.
@@ -491,7 +495,7 @@ Measured at the pin, 2026-10-19:
 ## (e) WRITER AND READER
 
 **The writer is STRICT.** For every value it emits exactly the bytes
-the serialize v2.1.4 standard specifies, byte for byte. Every write misuse
+the serialize v2.3.0 standard specifies, byte for byte. Every write misuse
 the reference asserts on aborts naming the rule (a), a value outside [min,max], a
 non-finite float and a full buffer included: one mechanism, the trap (U9).
 The room check covers the whole operation's width, a string's length, align
@@ -510,7 +514,7 @@ are examined by `serialize_end`, which a packet reader must call.
   cannot overflow), a decoded value outside [min,max], an offset outside its
   range, nonzero align padding, an int_relative reconstruction outside
   [0, 2^31 - 1] or not above previous (then, in the absolute tier, one no
-  more than 69914 above previous: NON_CANONICAL), a non-finite float, double
+  more than 69909 above previous: NON_CANONICAL), a non-finite float, double
   or compressed_float decode, a string with a NUL (scanned over the whole
   payload first) or malformed UTF-8 (overlongs, surrogates, above U+10FFFF,
   truncated), and at the end trailing data (first) or set padding. Each
@@ -655,12 +659,12 @@ checked puts each in its own `if` (test/smoke does).
   A needle that does not occur exactly once fails the control, and a
   vendored `.expected` with no row fails the run. Controls also use a rolling
   pool and the same core-count `JOBS` default and override.
-- Per-commit CI gives tests, witness shards `1/2` and `2/2`, and controls plus
-  fuzz separate parallel jobs on the same serialize fleet runners. Each job
-  fetches its own pinned Goose toolchain. The corpus-pin job remains separate.
+- Per-commit CI gives tests, witness shards `1/4` to `4/4`, controls plus fuzz,
+  and the roadmap separate parallel jobs on `ubuntu-24.04`. Each job that runs
+  Goose fetches the pinned toolchain, or restores it from the cache. The corpus-pin job remains separate.
 - `make fuzz` (make/fuzz.mk; a functional test, in CI after the controls):
-  the differential against serialize.c v2.1.2
-  (`db892f4ca576624817fc26bcbe2c7f2e66e367ac`, pinned in make/fuzz.mk),
+  the differential against serialize.c v2.2.0
+  (`9fba24370a02a4857c951040f9ce478f14c0647c`, pinned in make/fuzz.mk),
   the family's pattern
   (serialize.lobster). fuzz/host.c generates 2000 programs over every
   operation from a fixed seed; serialize.c and fuzz/fuzz_driver.goose (built

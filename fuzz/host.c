@@ -583,6 +583,11 @@ static void gen_op(Op *o) {
     case OP_INT_REL: {
         int64_t prev = rnd(5) == 0 ? (int64_t)(INT32_MAX - 1 - rnd(1000)) : (int64_t)rnd(1000000);
         int64_t cur = prev + 1 + (int64_t)rnd(200000);
+        if (rnd(2) == 0) {
+            /* a tier's edge: the last difference of one tier or the first of the next */
+            static const int32_t last[6] = { 1, 5, 21, 277, 4373, 69909 };
+            cur = prev + last[rnd(6)] + (int64_t)rnd(2);
+        }
         if (cur > INT32_MAX) cur = INT32_MAX;
         o->i1 = (int32_t)prev;
         o->i2 = (int32_t)cur;

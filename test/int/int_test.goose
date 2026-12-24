@@ -493,7 +493,7 @@ fn TestSerializeInt128WriteAboveMaxAborts() { int_write_outside(4); }
 fn TestSerializeInt128WriteBelowMinAborts() { int_write_outside(5); }
 
 fn int_relative_measure_matches_write() {
-    let steps: i32[8] = [1, 2, 6, 7, 23, 280, 4377, 69914];
+    let steps: i32[8] = [1, 2, 5, 6, 21, 277, 4373, 69909];
     for i in 8 {
         let previous: i32 = 100;
         let current: i32 = previous + steps[i];
@@ -504,6 +504,36 @@ fn int_relative_measure_matches_write() {
         assert(serialize_int_relative(mm, previous, current));
         assert(serialize_bits_processed(mm) == serialize_bits_processed(w));
     }
+}
+
+// Each bounded tier holds exactly a power of two values (format 2.1), so every
+// difference costs exactly its tier's width on write and on measure, and round
+// trips. A tier one value too long costs that tier a bit (format 2.0's were, all
+// five), and one too short moves its neighbour: either goes red here.
+// goose: --debug
+fn TestIntRelativeTiers() {
+    let last: i32[7] = [1, 5, 21, 277, 4373, 69909, 69910];
+    let want: i64[7] = [1, 4, 7, 12, 17, 22, 38];
+    let previous: i32 = 1000;
+    var tier = 0;
+    var wrong = 0;
+    for i in 69910 {
+        let difference = (i as! i32) + 1;
+        if difference > last[tier] { tier += 1; }
+        let current = previous + difference;
+        var buf: u8[16] = [0; 16];
+        var w = serialize_write_stream_init(buf[0..8]);
+        if !serialize_int_relative(w, previous, current) { wrong += 1; }
+        serialize_flush(w);
+        var m = serialize_measure_stream_init();
+        if !serialize_int_relative(m, previous, current) { wrong += 1; }
+        if serialize_bits_processed(w) != want[tier] || serialize_bits_processed(m) != want[tier] { wrong += 1; }
+        var r = serialize_read_stream_init(buf, serialize_bytes_processed(w));
+        var got: i32 = 0;
+        if !serialize_int_relative(r, previous, got) || got != current || !serialize_end(r) { wrong += 1; }
+    }
+    assert(wrong == 0);
+    assert(tier == 6);
 }
 
 // goose: --debug
@@ -521,7 +551,7 @@ fn TestSerializeInt() {
     assert(n_int64 == 27);
     assert(n_int128 == 25);
     assert(n_uint128 == 13);
-    assert(n_relative == 49);
+    assert(n_relative == 39);
 
     int_bits_required_edges();
     int64_full_range_edges();

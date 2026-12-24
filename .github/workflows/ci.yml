@@ -13,13 +13,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The repository is public, so every job runs on a pinned GitHub-hosted image
+# (tools/checkci/check-ci.sh holds every workflow to it), and a pull request from
+# a fork runs like any other.
 jobs:
   test:
     name: test on the pinned Goose
-    # The repository is public and these are the fleet's self-hosted runners:
-    # a pull request from a fork never runs on them.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, fleet, serialize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
@@ -29,10 +30,15 @@ jobs:
       - name: Corpus directory override (SERIALIZE_CONFORMANCE_DIR) unit test
         run: make check-corpus-dir
 
-      - name: ROADMAP.md is what docs/roadmap.sexp renders
-        run: PATH="$HOME/.local/bin:$PATH" make roadmap-check
+      - name: Cache the pinned Goose toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: dist
+          key: dist-goose-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile') }}
 
       - name: Fetch the pinned Goose toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
         run: make dist-goose
 
       - name: Test
@@ -40,47 +46,85 @@ jobs:
 
   witnesses:
     name: reversed witnesses (${{ matrix.shard }})
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, fleet, serialize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/2', '2/2']
+        shard: ['1/4', '2/4', '3/4', '4/4']
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache the pinned Goose toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: dist
+          key: dist-goose-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile') }}
+
       - name: Fetch the pinned Goose toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
         run: make dist-goose
+
       - name: Reversed witnesses
         run: WITNESS_SHARD=${{ matrix.shard }} make witnesses
 
   controls-fuzz:
     name: controls and fuzz
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, fleet, serialize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache the pinned Goose toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: dist
+          key: dist-goose-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile') }}
+
       - name: Fetch the pinned Goose toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
         run: make dist-goose
+
       - name: Negative controls (each deleted rule fails exactly its conformance-controls/*.expected)
         run: make controls
+
       - name: Fuzz
-        run: if [ -f make/fuzz.mk ]; then make fuzz; fi
+        run: make fuzz
+
+  roadmap:
+    name: ROADMAP.md is what docs/roadmap.sexp renders
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SBCL
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends sbcl
+
+      - name: roadmap-check
+        run: make roadmap-check
 
   corpus:
     name: STANDARD.md, IMPLEMENTING.md, conformance/ and conformance-controls/ match the corpus pin
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, fleet, serialize]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     env:
-      SERIALIZE_TAG: v2.1.4
+      # format 2.1, serialize v2.3.0; DESIGN.md names the same commit
+      SERIALIZE_REF: 0ecb1471b012cd55120243ea31bb47b68393d73c
     steps:
       - uses: actions/checkout@v4
 
-      # STANDARD.md, IMPLEMENTING.md, conformance/ and conformance-controls/
-      # are VERBATIM vendored copies (DESIGN.md,
-      # "The vendored standard"). They must be the pinned release's own bytes;
-      # a divergence is red, never a skip.
+      # STANDARD.md, IMPLEMENTING.md, conformance/ and conformance-controls/ are
+      # VERBATIM vendored copies (DESIGN.md, "The vendored standard"). They must
+      # be the pinned ref's own bytes; a divergence is red, never a skip. The
+      # pin is a release tag or a full commit sha, so the ref is fetched, not cloned.
       - name: Check out the reference at the corpus pin
-        run: rm -rf "$RUNNER_TEMP/serialize" && git clone --quiet --depth 1 --branch "$SERIALIZE_TAG" https://github.com/mas-bandwidth/serialize.git "$RUNNER_TEMP/serialize"
+        run: |
+          git init --quiet "$RUNNER_TEMP/serialize"
+          git -C "$RUNNER_TEMP/serialize" fetch --quiet --depth 1 https://github.com/mas-bandwidth/serialize.git "$SERIALIZE_REF"
+          git -C "$RUNNER_TEMP/serialize" checkout --quiet FETCH_HEAD
 
       - name: The vendored corpus and standard are the pin's
         run: |

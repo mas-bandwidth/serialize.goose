@@ -1418,7 +1418,7 @@ fn TestConformanceCorpus() {
 
     var tally = conf_new_tally();
     let total = conf_run_corpus(SAB_NONE, tally);
-    assert(total == 413);
+    assert(total == 403);
     assert(tally.failures == 0);
 
     // The extra vectors (conformance-regress/ and the differential's file) run

@@ -3,13 +3,13 @@
 # "The vendored standard").
 #
 # Reads .github/workflows/ci.yml and DESIGN.md only; no network. It fails,
-# naming the line, on any runs-on that is not [self-hosted, Linux, X64, fleet, serialize],
+# naming the line, on any runs-on that is not ubuntu-24.04,
 # when ci.yml spells a toolchain URL or sha256 (the pin lives once, in the
 # Makefile), when the workflow does not run `make dist-goose` and `make test`,
-# or when its corpus tag differs from DESIGN.md's pin. Every other workflow in
+# or when its corpus pin differs from DESIGN.md's pin. Every other workflow in
 # .github/workflows/ (the nightly functional test) is held to the same runner
 # and the same one-place pin. Its own controls are
-# scratch copies of ci.yml with `runs-on: ubuntu-latest` and with a pasted
+# scratch copies of ci.yml with a self-hosted `runs-on` and with a pasted
 # sha256: both copies must fail this check, or TestCheckCI fails.
 set -u
 
@@ -24,11 +24,11 @@ fail() {
 }
 
 # scan_runs_on FILE prints every non-comment runs-on line whose value is not
-# [self-hosted, Linux, X64, fleet, serialize], prefixed FILE:LINE.
+# ubuntu-24.04, prefixed FILE:LINE.
 scan_runs_on() {
 	f=$1
 	grep -nE '^[[:space:]]*runs-on:' "$f" |
-		grep -vE '^[0-9]+:[[:space:]]*runs-on:[[:space:]]*\[self-hosted,[[:space:]]*Linux,[[:space:]]*X64,[[:space:]]*fleet,[[:space:]]*serialize\][[:space:]]*$' |
+		grep -vE '^[0-9]+:[[:space:]]*runs-on:[[:space:]]*ubuntu-24\.04[[:space:]]*$' |
 		sed "s|^|$f:|"
 }
 
@@ -75,9 +75,10 @@ check_job_default() {
 	grep -nE '(^|[[:space:]])JOBS=([0-9]+|\$\{JOBS:(-|=)[0-9]+\})([[:space:];]|$)|([[:space:]:{])\$\{JOBS:(-|=)[0-9]+\}' "$file" | sed "s|^|$file:|"
 }
 
-# a_tag LINE extracts the first vX.Y.Z from a FILE:LINE record, or empty.
-a_tag() {
-	printf '%s\n' "$1" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1
+# a_ref LINE extracts the first corpus pin (a vX.Y.Z tag or a full 40-digit
+# commit sha) from a FILE:LINE record, or empty.
+a_ref() {
+	printf '%s\n' "$1" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40}' | head -1
 }
 
 check_file() {
@@ -93,7 +94,7 @@ check_file() {
 	fi
 
 	while IFS= read -r bad_runner; do
-		[ -n "$bad_runner" ] && fail "$bad_runner: runs-on must be [self-hosted, Linux, X64, fleet, serialize]"
+		[ -n "$bad_runner" ] && fail "$bad_runner: runs-on must be ubuntu-24.04"
 	done <<EOF_RUNS_ON
 $(scan_runs_on "$target_ci")
 EOF_RUNS_ON
@@ -113,18 +114,18 @@ EOF_PIN
 $(scan_job_mix "$target_ci")
 EOF_MIX
 
-	ci_line=$(grep -nE '^[[:space:]]*SERIALIZE_TAG:' "$target_ci" | head -1)
+	ci_line=$(grep -nE '^[[:space:]]*SERIALIZE_REF:' "$target_ci" | head -1)
 	ci_lineno=$(printf '%s\n' "$ci_line" | cut -d: -f1)
-	ci_tag=$(a_tag "$ci_line")
-	design_line=$(grep -nE 'VERBATIM from mas-bandwidth/serialize at tag' "$design" | head -1)
+	ci_ref=$(a_ref "$ci_line")
+	design_line=$(grep -nE 'VERBATIM from mas-bandwidth/serialize at ' "$design" | head -1)
 	design_lineno=$(printf '%s\n' "$design_line" | cut -d: -f1)
-	design_tag=$(a_tag "$design_line")
-	case "$ci_tag" in
+	design_ref=$(a_ref "$design_line")
+	case "$ci_ref" in
 	'')
-		fail "$target_ci:${ci_lineno:-1}: ci.yml does not name a SERIALIZE_TAG corpus pin" ;;
+		fail "$target_ci:${ci_lineno:-1}: ci.yml does not name a SERIALIZE_REF corpus pin" ;;
 	*)
-		if [ "$ci_tag" != "$design_tag" ]; then
-			fail "$target_ci:$ci_line: corpus tag $ci_tag differs from DESIGN.md:${design_lineno:-1} corpus pin ${design_tag:-none}"
+		if [ "$ci_ref" != "$design_ref" ]; then
+			fail "$target_ci:$ci_line: corpus pin $ci_ref differs from DESIGN.md:${design_lineno:-1} corpus pin ${design_ref:-none}"
 		fi ;;
 	esac
 }
@@ -139,12 +140,12 @@ while IFS= read -r fixed_default; do [ -n "$fixed_default" ] && fail "$fixed_def
 $(check_job_default "$root/tools/controls.sh")
 EOF_CONTROLS_DEFAULT
 
-# Every other workflow: the fleet runner and the Makefile pin, as ci.yml.
+# Every other workflow: the hosted image and the Makefile pin, as ci.yml.
 if [ $# -eq 0 ]; then
 	for wf in "$root"/.github/workflows/*.yml; do
 		[ "$wf" = "$ci" ] && continue
 		while IFS= read -r bad_runner; do
-			[ -n "$bad_runner" ] && fail "$bad_runner: runs-on must be [self-hosted, Linux, X64, fleet, serialize]"
+			[ -n "$bad_runner" ] && fail "$bad_runner: runs-on must be ubuntu-24.04"
 		done <<EOF_WF_RUNS_ON
 $(scan_runs_on "$wf")
 EOF_WF_RUNS_ON
@@ -161,11 +162,11 @@ if [ $# -eq 0 ] && [ "$bad" -eq 0 ]; then
 	mkdir -p "$root/build"
 	ctl=$(mktemp -d "$root/build/checkci.XXXXXX") || fail "control: cannot make a scratch directory under $root/build"
 	if [ -n "${ctl:-}" ] && [ -d "$ctl" ]; then
-		sed 's/runs-on: \[self-hosted, Linux, X64, fleet, serialize\]/runs-on: ubuntu-latest/' "$ci" >"$ctl/ci-runner.yml"
+		sed 's/runs-on: ubuntu-24\.04/runs-on: [self-hosted, Linux, X64]/' "$ci" >"$ctl/ci-runner.yml"
 		if sh "$0" "$ctl/ci-runner.yml" >"$ctl/runner.out" 2>&1; then
-			fail "control: a scratch ci.yml with runs-on: ubuntu-latest passed; it must fail"
+			fail "control: a scratch ci.yml with a self-hosted runs-on passed; it must fail"
 		else
-			printf 'control: scratch ci.yml with runs-on: ubuntu-latest failed as required:\n'
+			printf 'control: scratch ci.yml with a self-hosted runs-on failed as required:\n'
 			sed 's/^/  /' "$ctl/runner.out"
 		fi
 

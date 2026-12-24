@@ -64,7 +64,7 @@ double-finite	src/serialize_float.goose	guard serialize_double_bits_are_finite(b
 compressed-float-finite	src/serialize_compressed_float.goose	guard serialize_float_bits_are_finite(serialize_f32_bits(decoded)) else	guard true else
 end-trailing-data	src/serialize_stream.goose	guard remaining < 8 else	guard true else
 end-padding	src/serialize_stream.goose	guard serialize_packer_read(s, padding_bits) == 0 else	guard serialize_packer_read(s, padding_bits) != 0xFFFFFFFFFFFFFFFF else
-int-relative-canonical	src/serialize_int.goose	if absolute && reconstructed - (previous as! u32) <= 69914 {	if false {
+int-relative-canonical	src/serialize_int.goose	if absolute && reconstructed - (previous as! u32) <= 69909 {	if false {
 string-embedded-nul	src/serialize_bytes.goose	guard payload[i] != 0 else	guard true else
 string-utf8	src/serialize_bytes.goose	guard serialize_valid_utf8(payload) else	guard true else
 string-utf8-surrogate	src/serialize_bytes.goose	if lead == 0xED && byte1 >= 0xA0 {	if lead == 0xED && byte1 >= 0xA0 && byte1 == 0 {
