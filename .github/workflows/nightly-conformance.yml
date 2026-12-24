@@ -1,15 +1,15 @@
 name: nightly conformance
 
-# A functional test, nightly, on our own fleet: this port held to the C/C++
-# data in mas-bandwidth/serialize at the release tag SERIALIZE_TAG (the same
-# tag as ci.yml's corpus pin), checked by the C++ reference itself.
+# A functional test, nightly: this port held to the C/C++
+# data in mas-bandwidth/serialize at the commit SERIALIZE_REF (the same
+# pin as ci.yml's corpus pin), checked by the C++ reference itself.
 #
 # ci.yml proves the port against its vendored conformance/ and
-# conformance-controls/, and its corpus job holds those to the pinned release
-# (SERIALIZE_TAG). This job adds the reference's own verdict on that data: it
-# clones mas-bandwidth/serialize at SERIALIZE_TAG, builds the C++ reference
+# conformance-controls/, and its corpus job holds those to the pinned commit
+# (SERIALIZE_REF). This job adds the reference's own verdict on that data: it
+# clones mas-bandwidth/serialize at SERIALIZE_REF, builds the C++ reference
 # and runs its conformance ctest (its runner over the corpus and its negative
-# controls, so the data at the tag is data C/C++ accepts), then runs this
+# controls, so the data at the pin is data C/C++ accepts), then runs this
 # port's suite and negative controls over THAT corpus
 # (SERIALIZE_CONFORMANCE_DIR, SERIALIZE_CONFORMANCE_CONTROLS_DIR; make
 # check-corpus-dir is their unit test), and finally diffs the vendored copies
@@ -17,7 +17,7 @@ name: nightly conformance
 # exists to catch.
 #
 # Upstream has no corpus generator (conformance.cpp: the corpus is
-# deliberately not generated from code), so the committed corpus at the tag,
+# deliberately not generated from code), so the committed corpus at the pin,
 # checked by the C++ reference, is the C/C++ data.
 #
 # No push or pull_request trigger: this never runs in the one-minute CI path.
@@ -41,14 +41,13 @@ concurrency:
 
 jobs:
   conformance:
-    name: the port against mas-bandwidth/serialize at the corpus pin, on the fleet
-    # The fleet's self-hosted runners serve this repository only: a fork's
-    # copy of this workflow never runs on them.
+    name: the port against mas-bandwidth/serialize at the corpus pin
+    # this repository only: a fork's copy does not spend its nights on it
     if: github.repository == 'mas-bandwidth/serialize.goose'
-    runs-on: [self-hosted, Linux, X64, fleet, serialize]
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      SERIALIZE_TAG: v2.1.4
+      SERIALIZE_REF: 0ecb1471b012cd55120243ea31bb47b68393d73c
     steps:
       - name: Runner
         run: echo "runner $RUNNER_NAME"
@@ -58,21 +57,13 @@ jobs:
       - name: Clone mas-bandwidth/serialize at the corpus pin
         run: |
           rm -rf "$RUNNER_TEMP/serialize"
-          git clone --quiet --depth 1 --branch "$SERIALIZE_TAG" https://github.com/mas-bandwidth/serialize.git "$RUNNER_TEMP/serialize"
-          echo "upstream: mas-bandwidth/serialize $SERIALIZE_TAG @$(git -C "$RUNNER_TEMP/serialize" rev-parse HEAD) (committed corpus, checked by the C++ reference; upstream has no generator)"
+          git init --quiet "$RUNNER_TEMP/serialize"
+          git -C "$RUNNER_TEMP/serialize" fetch --quiet --depth 1 https://github.com/mas-bandwidth/serialize.git "$SERIALIZE_REF"
+          git -C "$RUNNER_TEMP/serialize" checkout --quiet FETCH_HEAD
+          echo "upstream: mas-bandwidth/serialize $SERIALIZE_REF @$(git -C "$RUNNER_TEMP/serialize" rev-parse HEAD) (committed corpus, checked by the C++ reference; upstream has no generator)"
 
-      # cmake and a C++ compiler come from the runner. A runner without cmake
-      # gets a pinned one under RUNNER_TEMP for this job only (pip --target,
-      # never a machine-wide install); a runner without a C++ compiler fails
-      # here, by name.
       - name: C++ toolchain on this runner
         run: |
-          if ! command -v cmake >/dev/null 2>&1; then
-            python3 -m pip install --quiet --target "$RUNNER_TEMP/cmake" cmake==3.31.6
-            echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
-            PATH="$RUNNER_TEMP/cmake/bin:$PATH"
-          fi
-          command -v c++ >/dev/null 2>&1 || { echo "this runner has no C++ compiler (c++); the C++ reference cannot be built"; exit 1; }
           cmake --version | head -n 1
           c++ --version | head -n 1
 
@@ -85,7 +76,15 @@ jobs:
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure -R conformance
 
+      - name: Cache the pinned Goose toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: dist
+          key: dist-goose-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile') }}
+
       - name: Fetch the pinned Goose toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
         run: make dist-goose
 
       # The negative control for this job: a dispatch with flip_byte set turns

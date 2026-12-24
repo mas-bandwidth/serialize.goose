@@ -49,7 +49,7 @@ src/serialize_int.goose	32	if value < min || value > max	if false	int-write-in-r
 src/serialize_int.goose	48	if offset > (max as! u32) - (min as! u32)	if false	int-read-offset-in-span (int)
 src/serialize_int.goose	51	(min as! u32) + offset	offset	int-read-adds-min (int)
 src/serialize_int.goose	164	reconstructed <= (previous as! u32)	false	int-relative-strictly-increasing (int_relative)
-src/serialize_int.goose	172	if absolute && reconstructed - (previous as! u32) <= 69914	if false	int-relative-absolute-tier-canonical (int_relative)
+src/serialize_int.goose	172	if absolute && reconstructed - (previous as! u32) <= 69909	if false	int-relative-absolute-tier-canonical (int_relative)
 src/serialize_int128.goose	154	if serialize_int128_compare(value, min) < 0	if false	int128-write-in-range (int128)
 src/serialize_fixed.goose	137	if serialize_fixed_u128_compare(serialize_fixed_u128_sub(raw_value, raw_min), span) > 0	if false	fixed-write-in-range (fixed)
 src/serialize_fixed.goose	133	guard serialize_fixed_u128_compare(raw_value, raw_min) == 0	guard true	fixed-write-zero-width-is-min (fixed)
@@ -132,7 +132,7 @@ run_row() {
 
 if [ "${1:-}" = --row ]; then
 	IFS="$(printf '\t')" read -r idx file line from to rule <<EOF_ROW
-$2
+$(sed -n "$2p" "$root/build/witness/rows")
 EOF_ROW
 	run_row "$idx" "$file" "$line" "$from" "$to" "$rule" > "$root/build/witness/$idx.out"
 	exit $?
@@ -157,7 +157,8 @@ fi
 selected=$(wc -l < "$root/build/witness/selected" | tr -d ' ')
 while IFS="$(printf '\t')" read -r idx rest; do rm -f "$root/build/witness/$idx.out"; done < "$root/build/witness/selected"
 rm -f "$root/build/witness/xargs-failure"
-while IFS= read -r row; do printf '%s\0' "$row"; done < "$root/build/witness/selected" | xargs -0 -P "$JOBS" -I '{}' sh "$0" --row '{}' || xargs_status=$?
+# A row is named by its index: macOS xargs refuses a replacement over 255 bytes.
+cut -f1 "$root/build/witness/selected" | xargs -P "$JOBS" -n 1 sh "$0" --row || xargs_status=$?
 if [ "${xargs_status:-0}" -ne 0 ]; then echo "FAIL WITNESS worker pool exited $xargs_status" > "$root/build/witness/xargs-failure"; fi
 while IFS="$(printf '\t')" read -r idx file line from to rule; do
 	if [ ! -s "$root/build/witness/$idx.out" ]; then echo "FAIL WITNESS $rule: worker produced no result for $file:$line" > "$root/build/witness/$idx.out"; fi
